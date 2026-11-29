@@ -13,6 +13,14 @@ from research_encryption import validate_tools, tool_environment
 
 REPORT, CIPHER, ENVELOPE = "study-report.json", "study-bundle.zip.age", "study-envelope.json"
 MAX_REPORT, MAX_META, MAX_PLAIN, MAX_CIPHER = 8192, 16384, 32768, 65536
+BASELINE_EXPERIMENT = "baseline-v1"
+CONTEXT_EXPERIMENT = "context-evidence-v1"
+EXPERIMENTS = (BASELINE_EXPERIMENT, CONTEXT_EXPERIMENT)
+
+
+def context_selected(experiment):
+    require(type(experiment) is str and experiment in EXPERIMENTS, "纯研究实验选择不符")
+    return experiment == CONTEXT_EXPERIMENT
 
 
 def _identity(source, ci, source_sha, expected_ci):
@@ -21,9 +29,20 @@ def _identity(source, ci, source_sha, expected_ci):
             type(ci.get("run_id")) is int and type(ci.get("run_attempt")) is int, "纯研究来源身份不符")
 
 
-def validate_manifest(value, source_sha, ci):
-    require(type(value) is dict and set(value) == {"schema", "delivery", "source", "ci", "dataset", "execution", "report"} and
-            type(value["schema"]) is int and value["schema"] == 1 and value["delivery"] == "study-only", "纯研究清单格式不符")
+def validate_manifest(value, source_sha, ci, experiment=BASELINE_EXPERIMENT):
+    selected = context_selected(experiment)
+    fields = {"schema", "delivery", "source", "ci", "dataset", "execution", "report"} | ({"experiment"} if selected else set())
+    require(type(value) is dict and set(value) == fields and
+            type(value["schema"]) is int and value["schema"] == (2 if selected else 1) and value["delivery"] == "study-only", "纯研究清单格式不符")
+    if selected:
+        x = value["experiment"]
+        require(type(x) is dict and set(x) == {"id", "version", "candidate_sha256", "strategy_layout"} and
+                x["id"] == CONTEXT_EXPERIMENT and type(x["version"]) is int and x["version"] == 1 and
+                type(x["candidate_sha256"]) is str and re.fullmatch("[0-9a-f]{64}", x["candidate_sha256"]), "实验身份不符")
+        layout = x["strategy_layout"]
+        require(type(layout) is list and len(layout) == 6 and all(type(row) is list and len(row) == 3 and
+                all(type(n) is int for n in row) and 0 <= row[0] < 6 and row[1] in (0, 1) and row[2] in (0, 1)
+                for row in layout) and len({tuple(row) for row in layout}) == 6, "实验数值布局不符")
     _identity(value["source"], value["ci"], source_sha, ci)
     d = value["dataset"]
     require(type(d) is dict and set(d) == {"id", "version", "baseline_source_sha", "fixture_sha256", "algorithm_sha256"} and
@@ -60,9 +79,12 @@ def validate_matrix(raw):
     return value
 
 
-def validate_envelope(value, source_sha, ci, fingerprint):
-    require(type(value) is dict and set(value) == {"schema", "delivery", "format", "source", "ci", "recipient_sha256", "cipher"}
-            and type(value["schema"]) is int and value["schema"] == 1 and value["delivery"] == "study-only" and
+def validate_envelope(value, source_sha, ci, fingerprint, experiment=BASELINE_EXPERIMENT):
+    selected = context_selected(experiment)
+    fields = {"schema", "delivery", "format", "source", "ci", "recipient_sha256", "cipher"} | ({"experiment"} if selected else set())
+    require(type(value) is dict and set(value) == fields and
+            type(value["schema"]) is int and value["schema"] == (2 if selected else 1) and value["delivery"] == "study-only" and
+            (not selected or value["experiment"] == CONTEXT_EXPERIMENT) and
             value["format"] == "age-v1" and value["recipient_sha256"] == fingerprint, "纯研究封套格式不符")
     _identity(value["source"], value["ci"], source_sha, ci)
     c = value["cipher"]
@@ -84,10 +106,10 @@ def _read(path, limit):
     return raw
 
 
-def _inner(payload, source_sha, ci):
+def _inner(payload, source_sha, ci, experiment):
     require({p.name for p in payload.iterdir()} == {REPORT, "manifest.json"}, "纯研究内层成员不符")
     raw = _read(payload / REPORT, MAX_REPORT); validate_matrix(raw)
-    manifest = validate_manifest(json.loads(_read(payload / "manifest.json", MAX_META), object_pairs_hook=unique_object), source_sha, ci)
+    manifest = validate_manifest(json.loads(_read(payload / "manifest.json", MAX_META), object_pairs_hook=unique_object), source_sha, ci, experiment)
     require(manifest["report"]["size"] == len(raw) and manifest["report"]["sha256"] == hashlib.sha256(raw).hexdigest(),
             "纯研究数值文件摘要不符")
     members = {REPORT: raw, "manifest.json": json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("ascii")}
@@ -100,10 +122,11 @@ def _inner(payload, source_sha, ci):
     return manifest, target.getvalue()
 
 
-def seal(payload, delivery, tools, recipient):
+def seal(payload, delivery, tools, recipient, experiment=BASELINE_EXPERIMENT):
     source_sha, ci = context()
     validate_tools(tools)
-    manifest, plain = _inner(payload, source_sha, ci)
+    selected = context_selected(experiment)
+    manifest, plain = _inner(payload, source_sha, ci, experiment)
     state = delivery.lstat()
     require(stat.S_ISDIR(state.st_mode) and state.st_uid == os.geteuid() and stat.S_IMODE(state.st_mode) == 0o700 and
             not delivery.is_symlink() and not any(delivery.iterdir()), "纯研究交付目录必须私有且为空")
@@ -118,9 +141,11 @@ def seal(payload, delivery, tools, recipient):
             require(result.returncode == 0 and len(result.stderr) <= 65536, "纯研究加密未完成")
             output.flush(); os.fsync(output.fileno())
         encrypted = _read(cipher, MAX_CIPHER)
-        envelope = {"schema": 1, "delivery": "study-only", "format": "age-v1", "source": manifest["source"],
+        envelope = {"schema": 2 if selected else 1, "delivery": "study-only", "format": "age-v1", "source": manifest["source"],
                     "ci": manifest["ci"], "recipient_sha256": recipient_fingerprint(recipient),
                     "cipher": {"name": CIPHER, "size": len(encrypted), "sha256": hashlib.sha256(encrypted).hexdigest()}}
+        if selected:
+            envelope["experiment"] = CONTEXT_EXPERIMENT
         encoded = (json.dumps(envelope, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
         require(len(encoded) <= MAX_META, "纯研究封套超限")
         fd = os.open(str(delivery / ENVELOPE), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

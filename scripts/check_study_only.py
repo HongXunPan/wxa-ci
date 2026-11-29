@@ -5,7 +5,8 @@ import hashlib
 import json
 
 from ci_contract import require
-from study_only_delivery import REPORT, CIPHER, validate_manifest, validate_matrix, validate_envelope
+from study_only_delivery import (BASELINE_EXPERIMENT, CONTEXT_EXPERIMENT, REPORT, CIPHER,
+                                 validate_manifest, validate_matrix, validate_envelope)
 
 
 def _fixture():
@@ -32,7 +33,8 @@ def check_study_workflow(steps, upload):
     require(step.get("if") == "${{ inputs.delivery_kind == 'study-only' }}" and
             step.get("run") == "/usr/bin/python3 scripts/run_study_only.py" and
             step.get("env") == {"WXA_DELIVERY_KIND": "${{ inputs.delivery_kind }}",
-            "WXA_FAILURE_DIAGNOSTIC": "${{ inputs.failure_diagnostic }}", "WXA_STUDY_REPORT": "${{ inputs.study_report }}"}
+            "WXA_FAILURE_DIAGNOSTIC": "${{ inputs.failure_diagnostic }}", "WXA_STUDY_REPORT": "${{ inputs.study_report }}",
+            "WXA_STUDY_EXPERIMENT": "${{ inputs.study_experiment }}"}
             and not step.get("continue-on-error"), "纯研究入口或输入传递不符")
     package = steps[9]
     require(package.get("if") == "${{ inputs.delivery_kind == 'study-only' }}" and package.get("uses") == upload and
@@ -41,6 +43,42 @@ def check_study_workflow(steps, upload):
             "archive": True, "include-hidden-files": True, "if-no-files-found": "error", "retention-days": 1,
             "compression-level": 0} and not package.get("continue-on-error") and "env" not in package,
             "纯研究只能在成功后上传两个固定密文封套成员")
+
+
+def _context_cases():
+    _, base, source, ci = _fixture()
+    value = copy.deepcopy(base); value["schema"] = 2
+    value["experiment"] = {"id": CONTEXT_EXPERIMENT, "version": 1, "candidate_sha256": "e" * 64,
+                           "strategy_layout": [[s, 0, 0] for s in range(6)]}
+    validate_manifest(value, source, ci, CONTEXT_EXPERIMENT)
+    envelope = {"schema": 2, "delivery": "study-only", "format": "age-v1", "source": value["source"], "ci": ci,
+                "recipient_sha256": "c" * 64, "experiment": CONTEXT_EXPERIMENT,
+                "cipher": {"name": CIPHER, "size": 1, "sha256": "d" * 64}}
+    validate_envelope(envelope, source, ci, "c" * 64, CONTEXT_EXPERIMENT)
+    baseline = dict(envelope, schema=1); del baseline["experiment"]
+    invalid = [lambda: validate_manifest(value, source, ci),
+               lambda: validate_manifest(base, source, ci, CONTEXT_EXPERIMENT),
+               lambda: validate_manifest(value, source, ci, "unknown"),
+               lambda: validate_envelope(envelope, source, ci, "c" * 64),
+               lambda: validate_envelope(baseline, source, ci, "c" * 64, CONTEXT_EXPERIMENT)]
+    mutations = (lambda x: x["experiment"].update(version=True),
+                 lambda x: x["experiment"].update(candidate_sha256="invalid"),
+                 lambda x: x["experiment"]["strategy_layout"][0].__setitem__(1, False),
+                 lambda x: x["experiment"]["strategy_layout"].__setitem__(1, [0, 0, 0]),
+                 lambda x: x["experiment"].update(extra=1), lambda x: x.update(schema=1))
+    for mutate in mutations:
+        changed = copy.deepcopy(value); mutate(changed)
+        invalid.append(lambda changed=changed: validate_manifest(changed, source, ci, CONTEXT_EXPERIMENT))
+    for mutate in (lambda x: x.update(experiment=BASELINE_EXPERIMENT), lambda x: x.update(schema=1)):
+        changed = copy.deepcopy(envelope); mutate(changed)
+        invalid.append(lambda changed=changed: validate_envelope(changed, source, ci, "c" * 64, CONTEXT_EXPERIMENT))
+    for call in invalid:
+        try:
+            call()
+        except ValueError:
+            continue
+        raise ValueError("新旧纯研究实验必须隔离")
+    return len(invalid) + 2
 
 
 def check_study_only(root):
@@ -77,6 +115,8 @@ def check_study_only(root):
             'stdout=log, stderr=subprocess.STDOUT' in coordinator and
             coordinator.index('Tests/StudyOnlyDeliveryTests.py') < coordinator.index('WXA_STUDY_TESTS_PASSED') and
             'scripts/run_conversation_challenge.py' in coordinator and
+            'os.environ.get("WXA_STUDY_EXPERIMENT", BASELINE_EXPERIMENT)' in coordinator and
+            coordinator.index('Tests/ConversationContextTests.py') < coordinator.index('WXA_STUDY_TESTS_PASSED') and
             all(token not in coordinator for token in ('xcodebuild', 'ci-build.sh', 'publish_report(', 'seal_research(')),
             "纯研究不得构建、跳过前置测试或公开数值")
-    return len(invalid) + 4
+    return len(invalid) + 4 + _context_cases()

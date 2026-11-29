@@ -27,6 +27,14 @@ run-name: 受控构建 · ${{ inputs.delivery_kind }} · ${{ inputs.source_sha }
         required: true
         type: boolean
         default: false
+      study_experiment:
+        description: 仅纯研究生效；默认保留旧基线，新候选须显式选择
+        required: true
+        type: choice
+        default: baseline-v1
+        options:
+          - baseline-v1
+          - context-evidence-v1
 
 permissions:
   contents: read
@@ -122,6 +130,7 @@ jobs:
           WXA_DELIVERY_KIND: ${{ inputs.delivery_kind }}
           WXA_FAILURE_DIAGNOSTIC: ${{ inputs.failure_diagnostic }}
           WXA_STUDY_REPORT: ${{ inputs.study_report }}
+          WXA_STUDY_EXPERIMENT: ${{ inputs.study_experiment }}
         run: /usr/bin/python3 scripts/run_study_only.py
       - name: 暂存纯研究数值密文
         if: ${{ inputs.delivery_kind == 'study-only' }}

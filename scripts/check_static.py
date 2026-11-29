@@ -41,7 +41,7 @@ def check_workflow():
     require(set(value["on"]) == {"workflow_dispatch"} and
             value["permissions"] == {"contents": "read"} and set(value["jobs"]) == {"intel"}, "触发或权限范围不符")
     inputs = value["on"]["workflow_dispatch"]["inputs"]
-    require(set(inputs) == {"source_sha", "delivery_kind", "failure_diagnostic", "study_report"} and inputs["source_sha"]["required"] is True and
+    require(set(inputs) == {"source_sha", "delivery_kind", "failure_diagnostic", "study_report", "study_experiment"} and inputs["source_sha"]["required"] is True and
             inputs["source_sha"]["type"] == "string", "不能接受任意仓库或命令输入")
     require(inputs["delivery_kind"]["required"] is True and inputs["delivery_kind"]["type"] == "choice" and
             inputs["delivery_kind"]["default"] == "offline" and
@@ -50,6 +50,9 @@ def check_workflow():
             inputs["failure_diagnostic"]["default"] is False, "失败诊断必须显式开启且默认关闭")
     require(inputs["study_report"] == {"description": "仅研究档位在密文清单中附带固定数值报告，默认关闭",
             "required": True, "type": "boolean", "default": False}, "研究元数据必须显式开启且默认关闭")
+    require(inputs["study_experiment"] == {"description": "仅纯研究生效；默认保留旧基线，新候选须显式选择",
+            "required": True, "type": "choice", "default": "baseline-v1",
+            "options": ["baseline-v1", "context-evidence-v1"]}, "纯研究实验必须显式固定选择")
     require(value["run-name"] == "受控构建 · ${{ inputs.delivery_kind }} · ${{ inputs.source_sha }}", "运行身份展示不符")
     job = value["jobs"]["intel"]
     require(job["if"] == "github.repository == 'HongXunPan/wxa-ci' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner" and
