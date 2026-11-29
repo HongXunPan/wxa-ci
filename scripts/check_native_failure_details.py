@@ -184,5 +184,14 @@ def _stage102_cases():
 
 
 def check_native_failure_details(root):
+    sample = b'  File "/synthetic/source/Tests/sample.py", line 8, in main\nValueError: synthetic-private\n'
+    with patch("native_failure_details._read_fixed_log", return_value=sample), \
+            patch("native_failure_details.print") as output:
+        emit_native_failure_details(SimpleNamespace(stage=102, exit_code=1), "study-only", True, "synthetic")
+        require(output.call_count == 1, "纯研究仅可复用阶段102必要错误")
+    for stage, code, enabled in ((214, 1, True), (102, 0, True), (102, 1, False)):
+        with patch("native_failure_details._read_fixed_log") as read, patch("native_failure_details.print") as output:
+            emit_native_failure_details(SimpleNamespace(stage=stage, exit_code=code), "study-only", enabled, "synthetic")
+            require(not read.called and not output.called, "纯研究不能借用原生阶段或绕过失败开关")
     return (_parsing_cases() + _emission_cases() + _wiring(root) + _child_acceptance_cases() +
-            _child_rejection_cases() + _stage102_cases())
+            _child_rejection_cases() + _stage102_cases() + 4)

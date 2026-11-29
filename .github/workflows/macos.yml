@@ -16,6 +16,7 @@ run-name: 受控构建 · ${{ inputs.delivery_kind }} · ${{ inputs.source_sha }
         options:
           - offline
           - research
+          - study-only
       failure_diagnostic:
         description: 仅研究失败时交付固定加密诊断，默认关闭
         required: true
@@ -53,6 +54,7 @@ jobs:
         run: /usr/bin/python3 scripts/fetch_source.py
       - name: 编译、合成测试及最小交付
         id: build
+        if: ${{ inputs.delivery_kind != 'study-only' }}
         env:
           WXA_DELIVERY_KIND: ${{ inputs.delivery_kind }}
           WXA_FAILURE_DIAGNOSTIC: ${{ inputs.failure_diagnostic }}
@@ -109,6 +111,26 @@ jobs:
           path: |
             .codex-tmp/failure-diagnostic/research-tests.json.age
             .codex-tmp/failure-diagnostic/diagnostic-envelope.json
+          include-hidden-files: true
+          archive: true
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: 纯研究对照与加密数值交付
+        if: ${{ inputs.delivery_kind == 'study-only' }}
+        env:
+          WXA_DELIVERY_KIND: ${{ inputs.delivery_kind }}
+          WXA_FAILURE_DIAGNOSTIC: ${{ inputs.failure_diagnostic }}
+          WXA_STUDY_REPORT: ${{ inputs.study_report }}
+        run: /usr/bin/python3 scripts/run_study_only.py
+      - name: 暂存纯研究数值密文
+        if: ${{ inputs.delivery_kind == 'study-only' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wxa-delivery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .codex-tmp/study-only-delivery/study-bundle.zip.age
+            .codex-tmp/study-only-delivery/study-envelope.json
           include-hidden-files: true
           archive: true
           if-no-files-found: error

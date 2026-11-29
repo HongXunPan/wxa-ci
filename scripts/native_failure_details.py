@@ -141,7 +141,8 @@ def _read_fixed_log(path):
 
 def emit_native_failure_details(progress, kind, enabled, path):
     """详情不可用也不覆盖调用者正在抛出的原始失败，不重试或追加其他日志。"""
-    if (kind != "research" or enabled is not True or type(progress.stage) is not int or progress.stage not in (102, 214) or
+    if (not (kind == "research" and progress.stage in (102, 214) or kind == "study-only" and progress.stage == 102) or
+            enabled is not True or type(progress.stage) is not int or
             type(progress.exit_code) is not int or progress.exit_code == 0):
         return
     try:
