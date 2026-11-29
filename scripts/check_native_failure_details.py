@@ -110,7 +110,7 @@ def _emission_cases():
     for stage, code, kind, enabled in rejected:
         with patch("native_failure_details._read_fixed_log") as read, patch("native_failure_details.print") as output:
             emit_native_failure_details(SimpleNamespace(stage=stage, exit_code=code), kind, enabled, "synthetic")
-            require(not read.called and not output.called, "默认、未知及非214阶段不能开启新出口")
+            require(not read.called and not output.called, "默认、未知及未批准阶段不能开启新出口")
     with patch("native_failure_details._read_fixed_log", side_effect=RuntimeError("synthetic-private")), \
             patch("native_failure_details.print") as output:
         emit_native_failure_details(progress, "research", True, "synthetic")
@@ -139,5 +139,50 @@ def _wiring(root):
     return 3
 
 
+def _stage102_cases():
+    import json
+    raw = (b'Traceback (most recent call last):\n'
+           b'  File "/synthetic/source/Tests/ConversationStudyTests.py", line 77, in test_sample\n'
+           b'  File "/synthetic/source/scripts/sample.py", line 22, in require\n'
+           b'AssertionError: synthetic-private-message\n')
+    value = parse_native_details(raw, 102)
+    require(value["stage"] == 102 and value["available"] and value["last_case"] is None and
+            [item["kind"] for item in value["errors"]] ==
+            ["python-location", "python-location", "python-exception"] and
+            "synthetic-private-message" not in json.dumps(value), "阶段102只允许项目位置和固定类别")
+    noise = (b'/synthetic/source/Tests/sample.c:1: error: ordinary\n'
+             b'  File "/synthetic/library/unittest/case.py", line 3, in main\n')
+    require(not parse_native_details(noise, 102)["available"], "阶段102不投影编译错误或标准库位置")
+    invalid = [(raw, True), (raw, 103), (raw, "102"),
+               (b"WXA_NATIVE_CASE_V1 214 1\n", 102),
+               (_child_trace(CHILD_ERROR + "0 -6 firstline synthetic"), 102)]
+    for data, stage in invalid:
+        try:
+            parse_native_details(data, stage)
+        except ValueError:
+            continue
+        raise ValueError("阶段102不能扩展用例编号、阶段类型或子进程错误出口")
+    progress = SimpleNamespace(stage=102, exit_code=1)
+    with patch("native_failure_details._read_fixed_log", return_value=raw) as read, \
+            patch("native_failure_details.print") as output:
+        emit_native_failure_details(progress, "research", True, "synthetic-fixed-log")
+        read.assert_called_once_with("synthetic-fixed-log")
+        output.assert_called_once()
+        require(json.loads(output.call_args.args[0][len(PREFIX):])["stage"] == 102, "输出阶段不能伪造为214")
+    with patch("native_failure_details._read_fixed_log", side_effect=OSError("synthetic-private")), \
+            patch("native_failure_details.print") as output:
+        emit_native_failure_details(progress, "research", True, "synthetic-fixed-log")
+        require(json.loads(output.call_args.args[0][len(PREFIX):])["reason"] == "unavailable" and
+                "synthetic-private" not in output.call_args.args[0], "阶段102读取失败仍须固定分类")
+    rejected = [(102, 1, "offline", True), (102, 0, "research", True),
+                (102, True, "research", True), (102, 1, "research", False)]
+    for stage, code, kind, enabled in rejected:
+        with patch("native_failure_details._read_fixed_log") as read, patch("native_failure_details.print") as output:
+            emit_native_failure_details(SimpleNamespace(stage=stage, exit_code=code), kind, enabled, "synthetic")
+            require(not read.called and not output.called, "阶段102不能绕过档位、开关或失败门禁")
+    return 4 + len(invalid) + len(rejected)
+
+
 def check_native_failure_details(root):
-    return _parsing_cases() + _emission_cases() + _wiring(root) + _child_acceptance_cases() + _child_rejection_cases()
+    return (_parsing_cases() + _emission_cases() + _wiring(root) + _child_acceptance_cases() +
+            _child_rejection_cases() + _stage102_cases())

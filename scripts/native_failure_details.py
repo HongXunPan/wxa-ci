@@ -1,4 +1,4 @@
-"""仅为显式研究阶段214失败输出有界必要错误，不转储原始日志。"""
+"""仅为显式研究阶段102／214失败输出有界必要错误，不转储原始日志。"""
 import json
 import os
 import re
@@ -76,31 +76,41 @@ def _record(line, allow_child=False):
     return None
 
 
-def _empty(reason):
-    return {"schema": 1, "stage": 214, "available": False, "reason": reason, "last_case": None, "errors": []}
+def _empty(reason, stage=214):
+    return {"schema": 1, "stage": stage, "available": False, "reason": reason, "last_case": None, "errors": []}
 
 
 def _encode(value):
     return PREFIX + json.dumps(value, ensure_ascii=True, separators=(",", ":"))
 
 
-def parse_native_details(raw):
+def parse_native_details(raw, stage=214):
     """只提取限定格式；最近用例编号不等于已证实的失败用例。"""
+    if type(stage) is not int or stage not in (102, 214):
+        raise ValueError("必要错误阶段未获准")
     if type(raw) is not bytes or len(raw) > MAX_LOG:
         raise ValueError("必要错误输入超限或类型未知")
-    result = _empty("no_match")
+    result = _empty("no_match", stage)
     last_python_file = None
     for line in raw.decode("utf-8").splitlines():
         if line == "Traceback (most recent call last):":
             last_python_file = None
             continue
         if line.startswith("WXA_NATIVE_CASE_V1"):
+            if stage != 214:
+                raise ValueError("普通Python测试不接收原生用例编号")
             match = CASE.fullmatch(line)
             if not match or int(match[1]) > 23:
                 raise ValueError("合成用例编号无效")
             result["last_case"] = int(match[1])
             continue
-        record = _record(line, bool(last_python_file and last_python_file.startswith("Tests/")))
+        record = _record(line, bool(stage == 214 and last_python_file and last_python_file.startswith("Tests/")))
+        if record is not None and stage == 102:
+            # 此阶段只投影项目Python位置和既有固定异常类别，不显示编译或子进程详情。
+            if record["kind"] not in ("python-location", "python-exception"):
+                continue
+            if record["file"] and not record["file"].startswith(("Tests/", "scripts/")):
+                continue
         if record is not None:
             result["errors"].append(record)
             last_python_file = record["file"] if record["kind"] == "python-location" else None
@@ -131,13 +141,13 @@ def _read_fixed_log(path):
 
 def emit_native_failure_details(progress, kind, enabled, path):
     """详情不可用也不覆盖调用者正在抛出的原始失败，不重试或追加其他日志。"""
-    if (kind != "research" or enabled is not True or type(progress.stage) is not int or progress.stage != 214 or
+    if (kind != "research" or enabled is not True or type(progress.stage) is not int or progress.stage not in (102, 214) or
             type(progress.exit_code) is not int or progress.exit_code == 0):
         return
     try:
-        details = parse_native_details(_read_fixed_log(path))
+        details = parse_native_details(_read_fixed_log(path), progress.stage)
     except Exception:
-        details = _empty("unavailable")
+        details = _empty("unavailable", progress.stage)
     try:
         print(_encode(details), flush=True)
     except Exception:
