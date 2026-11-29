@@ -84,14 +84,15 @@ def check_research_encryption():
     ast.parse(crypto)
     require(build.index('recipient = configured_recipient()') < build.index('"scripts/ci-build.sh"') and
             'if kind == "research":\n        tools = prepare_tools(' in build and
-            'Tests/ResearchDeliveryEncryptionTests.py' in build and 'seal_research(payload, delivery, tools, recipient)' in build,
+            'Tests/ResearchDeliveryEncryptionTests.py' in build and
+            'seal_research(payload, delivery, tools, recipient, include_study=include_study)' in build,
             "研究必须先核公钥，再完整构建和合成，离线不得下载工具")
     require(VERSION == "v1.3.2" and ASSET_SIZE == 19376787 and ASSET_URL.endswith("/v1.3.2/age-v1.3.2-darwin-amd64.tar.gz") and
             ASSET_SHA256 == "1d1e4bc66e1427edad7739ae7616157de0e79db8b6d2a1497d7d9925fb06a539" and
             set(TOOL_HASHES) == {"age", "age-keygen", "age-plugin-batchpass"}, "工具必须固定版本和归档身份")
     require(upload_files("research") == (RESEARCH_CIPHER, RESEARCH_ENVELOPE) and
             "urllib.request.urlopen(ASSET_URL, timeout=25)" in crypto and
-            '"-e", "-r", recipient' in crypto and 'validate_research_manifest(manifest, source_sha, ci)' in crypto and
+            '"-e", "-r", recipient' in crypto and 'validate_research_manifest(manifest, source_sha, ci, include_study)' in crypto and
             'inspect_research_payload(payload / expected["archive"], role, manifest["roles"][role])' in crypto and
             'inspect_research_payload(build / expected["archive"], key, identity["roles"][key])' in contract and
             'sum(item["size"] for item in files) <= 2 * MAX_FILE' in contract,

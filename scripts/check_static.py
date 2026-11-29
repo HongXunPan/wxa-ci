@@ -20,6 +20,7 @@ from check_research_encryption import check_research_encryption
 from check_synthetic_query_report import check_synthetic_query_report
 from check_failure_diagnostic import check_diagnostic_uploads, check_failure_diagnostic
 from check_native_failure_details import check_native_failure_details
+from check_study_delivery import check_study_delivery
 from run_build import BuildProgress, NATIVE_STAGES, parse_native_stage
 from fetch_source import source_members
 
@@ -39,13 +40,15 @@ def check_workflow():
     require(set(value["on"]) == {"workflow_dispatch"} and
             value["permissions"] == {"contents": "read"} and set(value["jobs"]) == {"intel"}, "触发或权限范围不符")
     inputs = value["on"]["workflow_dispatch"]["inputs"]
-    require(set(inputs) == {"source_sha", "delivery_kind", "failure_diagnostic"} and inputs["source_sha"]["required"] is True and
+    require(set(inputs) == {"source_sha", "delivery_kind", "failure_diagnostic", "study_report"} and inputs["source_sha"]["required"] is True and
             inputs["source_sha"]["type"] == "string", "不能接受任意仓库或命令输入")
     require(inputs["delivery_kind"]["required"] is True and inputs["delivery_kind"]["type"] == "choice" and
             inputs["delivery_kind"]["default"] == "offline" and
             inputs["delivery_kind"]["options"] == ["offline", "research"], "研究交付必须是显式固定档位")
     require(inputs["failure_diagnostic"]["required"] is True and inputs["failure_diagnostic"]["type"] == "boolean" and
             inputs["failure_diagnostic"]["default"] is False, "失败诊断必须显式开启且默认关闭")
+    require(inputs["study_report"] == {"description": "仅研究档位在密文清单中附带固定数值报告，默认关闭",
+            "required": True, "type": "boolean", "default": False}, "研究元数据必须显式开启且默认关闭")
     require(value["run-name"] == "受控构建 · ${{ inputs.delivery_kind }} · ${{ inputs.source_sha }}", "运行身份展示不符")
     job = value["jobs"]["intel"]
     require(job["if"] == "github.repository == 'HongXunPan/wxa-ci' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner" and
@@ -60,7 +63,7 @@ def check_workflow():
                 not step.get("continue-on-error") and not step.get("if"), "受控执行入口或失败行为不符")
     require(steps[2]["env"] == {"WXA_SOURCE_READ_TOKEN": "${{ secrets.WXA_SOURCE_READ_TOKEN }}"} and
             steps[3].get("id") == "build" and steps[3]["env"] == {"WXA_DELIVERY_KIND": "${{ inputs.delivery_kind }}",
-                "WXA_FAILURE_DIAGNOSTIC": "${{ inputs.failure_diagnostic }}"} and
+                "WXA_FAILURE_DIAGNOSTIC": "${{ inputs.failure_diagnostic }}", "WXA_STUDY_REPORT": "${{ inputs.study_report }}"} and
             all("env" not in steps[index] for index in (0, 1, 4, 5, 6, 7)) and
             path.read_text().count("secrets.") == 1, "凭证只能交给源码获取步骤")
     for index, kind in ((4, "offline"), (6, "research")):
@@ -307,7 +310,7 @@ def main():
     require("stdout=log, stderr=subprocess.STDOUT" in build and "GITHUB_STEP_SUMMARY" not in build and
             'require(not os.environ.get("WXA_SOURCE_READ_TOKEN")' in build and
             '"scripts/check_static.py"' in build and '"scripts/ci-build.sh"' in build, "构建隔离或完整门禁缺失")
-    require('for name in delivery_files(kind)' in build and 'manifest.update(research_fields(build))' in build and
+    require('for name in delivery_files(kind)' in build and 'manifest.update(research_fields(build, include_study))' in build and
             'if kind == "research":' in build and 'WXA_DELIVERY_KIND=kind' in build and
             set(delivery_files("research")) == {"WeChatAssistant-demo-macos-x86_64.zip",
                 "WeChatAssistantResearch-macos-x86_64.tgz", "SourceReaderCandidate-macos-x86_64.tgz"},
@@ -319,11 +322,13 @@ def main():
     failure_cases = check_failure_stages()
     diagnostic_cases = check_failure_diagnostic()
     native_detail_cases = check_native_failure_details(ROOT)
+    study_cases = check_study_delivery()
     print(json.dumps({"阶段": "公开外壳轻量静态检查", "通过": True, "检查文件数": len(paths),
                       "归档纯内存拒绝场景数": cases, "研究交付纯内存拒绝场景数": research_cases,
                       "加密配置拒绝场景数": encryption_cases, "研究公钥已配置": configured, "合成统计拒绝场景数": synthetic_cases,
                       "CI阶段纯内存场景数": failure_cases, "失败诊断纯内存场景数": diagnostic_cases,
                       "原生必要错误纯内存场景数": native_detail_cases,
+                      "研究元数据纯内存场景数": study_cases,
                       "读取私有源码": False, "执行编译": False}, ensure_ascii=False))
 
 

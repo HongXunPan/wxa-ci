@@ -8,6 +8,7 @@ import tarfile
 import json
 import zipfile
 from pathlib import Path
+from study_delivery import read_descriptor, validate_descriptor
 
 ROOT = Path(__file__).resolve().parents[1]
 CI_REPOSITORY = "HongXunPan/wxa-ci"
@@ -160,19 +161,29 @@ def inspect_research_payload(path, key, role):
             inspect_research_archive(archive, role)
 
 
-def research_fields(build):
+def research_fields(build, include_study=False):
+    require(type(include_study) is bool, "研究元数据预期必须显式")
     path = build / "research-identity.json"
     require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= 8192, "研究身份文件不符")
     identity = validate_research_identity(json.loads(path.read_text(), object_pairs_hook=unique_object))
     for key, expected in RESEARCH_ROLES.items():
         inspect_research_payload(build / expected["archive"], key, identity["roles"][key])
-    return {"schema": 3, "delivery": "research", "roles": identity["roles"], "bindings": identity["bindings"]}
+    fields = {"schema": 3, "delivery": "research", "roles": identity["roles"], "bindings": identity["bindings"]}
+    if include_study:
+        fields.update(schema=4, study=read_descriptor(build))
+    return fields
 
 
-def validate_research_manifest(value, source_sha, ci):
-    require(type(value) is dict and set(value) == {"schema", "delivery", "source", "ci", "build", "files", "roles", "bindings"} and
-            type(value["schema"]) is int and value["schema"] == 3 and value["delivery"] == "research",
+def validate_research_manifest(value, source_sha, ci, include_study=False):
+    require(type(include_study) is bool, "研究元数据预期必须显式")
+    fields = {"schema", "delivery", "source", "ci", "build", "files", "roles", "bindings"}
+    if include_study:
+        fields.add("study")
+    require(type(value) is dict and set(value) == fields and
+            type(value["schema"]) is int and value["schema"] == (4 if include_study else 3) and value["delivery"] == "research",
             "研究内层清单格式不符")
+    if include_study:
+        validate_descriptor(value["study"])
     require(value["source"] == {"repository": SOURCE_REPOSITORY, "sha": source_sha, "ref": "refs/heads/main"} and
             type(value["ci"]) is dict and type(value["ci"].get("run_id")) is int and
             type(value["ci"].get("run_attempt")) is int and value["ci"] == ci, "研究内层构建身份不符")

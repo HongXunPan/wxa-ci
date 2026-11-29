@@ -26,7 +26,7 @@ def check_wiring(root):
     collection = 'collect_report(private / "build.log", (source / "Tests/CopyLocalTests.c").is_file())'
     assert build.count("collect_report(") == 1 and collection in build and build.count("publish_report(statistics)") == 1
     assert build.index('require(result.returncode == 0') < build.index(collection) < build.index('manifest = ')
-    assert build.index('seal_research(payload, delivery, tools, recipient)') < build.index('publish_report(statistics)')
+    assert build.index('seal_research(payload, delivery, tools, recipient, include_study=include_study)') < build.index('publish_report(statistics)')
     module = (root / "scripts/synthetic_query_report.py").read_text()
     assert 'for value in validate_report(report, True)' in module and 'stream.readline(MAX_LINE + 1)' in module
     assert 'value[key]' in module and 'type(value[key]) is int' in module

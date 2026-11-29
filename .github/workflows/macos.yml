@@ -21,6 +21,11 @@ run-name: 受控构建 · ${{ inputs.delivery_kind }} · ${{ inputs.source_sha }
         required: true
         type: boolean
         default: false
+      study_report:
+        description: 仅研究档位在密文清单中附带固定数值报告，默认关闭
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -51,6 +56,7 @@ jobs:
         env:
           WXA_DELIVERY_KIND: ${{ inputs.delivery_kind }}
           WXA_FAILURE_DIAGNOSTIC: ${{ inputs.failure_diagnostic }}
+          WXA_STUDY_REPORT: ${{ inputs.study_report }}
         run: /usr/bin/python3 scripts/run_build.py
       - name: 暂存离线交付包
         if: ${{ inputs.delivery_kind == 'offline' }}

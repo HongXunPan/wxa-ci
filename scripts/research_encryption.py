@@ -111,7 +111,7 @@ def prepare_tools(directory):
     return directory
 
 
-def seal_research(payload, delivery, tools, recipient):
+def seal_research(payload, delivery, tools, recipient, include_study=False):
     source_sha, ci = context()
     fingerprint = recipient_fingerprint(recipient)
     validate_tools(tools)
@@ -119,7 +119,7 @@ def seal_research(payload, delivery, tools, recipient):
             "研究内层存在额外或缺失文件")
     regular(payload / "manifest.json", 16 * 1024)
     manifest = json.loads((payload / "manifest.json").read_text(), object_pairs_hook=unique_object)
-    validate_research_manifest(manifest, source_sha, ci)
+    validate_research_manifest(manifest, source_sha, ci, include_study)
     for item in manifest["files"]:
         state = regular(payload / item["name"], MAX_FILE)
         require(state.st_size == item["size"] and digest(payload / item["name"]) == item["sha256"], "研究内层文件字节不符")

@@ -11,6 +11,7 @@ from research_encryption import configured_recipient, prepare_tools, seal_resear
 from synthetic_query_report import collect_report, publish_report
 from failure_diagnostic import collect_failure, diagnostic_requested
 from native_failure_details import emit_native_failure_details
+from study_delivery import prepare as prepare_study, requested as study_requested
 
 # 仅允许既有编排中的固定编号；含义由私有说明维护，不公开路径或命令。
 NATIVE_STAGES = frozenset((*range(100, 106), *range(110, 124), *range(130, 138),
@@ -89,6 +90,7 @@ def main(progress):
     os.umask(0o077)
     source_sha, ci = context()
     kind = delivery_kind()
+    include_study = study_requested(kind)
     diagnostic = diagnostic_requested(kind)
     require(not os.environ.get("WXA_SOURCE_READ_TOKEN"), "构建步骤不得接收源码凭证")
     recipient = configured_recipient() if kind == "research" else None
@@ -120,6 +122,8 @@ def main(progress):
     require(version.returncode == 0 and re.fullmatch(r"Xcode 16\.4\nBuild version [A-Za-z0-9]+\n?", version.stdout),
             "工具链版本不符")
     progress.enter(6)
+    if include_study:
+        prepare_study(progress, source, private, environment)
     delivery = ROOT / ".codex-tmp/delivery"
     delivery.mkdir(mode=0o700)
     payload = delivery
@@ -132,7 +136,7 @@ def main(progress):
                 "ci": ci, "build": {"architecture": "x86_64", "deployment": "13.0",
                 "xcode": version.stdout.strip(), "tests": "passed"}, "files": files}
     if kind == "research":
-        manifest.update(research_fields(build))
+        manifest.update(research_fields(build, include_study))
     with (payload / "manifest.json").open("x", encoding="utf-8") as output:
         json.dump(manifest, output, ensure_ascii=False, indent=2)
         output.write("\n")
@@ -150,7 +154,7 @@ def main(progress):
             collect_failure(progress, diagnostic, source, private, recipient)
             raise
         progress.enter(10)
-        seal_research(payload, delivery, tools, recipient)
+        seal_research(payload, delivery, tools, recipient, include_study=include_study)
     progress.enter(11)
     publish_report(statistics)
     print("编译及合成测试通过；白名单交付已生成，未公开源码级诊断。")
