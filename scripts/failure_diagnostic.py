@@ -13,7 +13,8 @@ ENVELOPE = "diagnostic-envelope.json"
 MAX_PLAIN = 8 * 1024 * 1024
 MAX_CIPHER = MAX_PLAIN + 64 * 1024
 STAGES = {130: (PURPOSE, CIPHER, "xctest"),
-          9: ("research-crypto-failure-v1", "research-tests.json.age", "research_crypto")}
+          9: ("research-crypto-failure-v1", "research-tests.json.age", "research_crypto"),
+          115: ("native-build-failure-v1", "build.log.age", "native_build")}
 
 
 def stage_spec(stage):
@@ -24,7 +25,7 @@ def stage_spec(stage):
 def encode_log(data, stage):
     stage_spec(stage)
     require(type(data) is bytes and 0 < len(data) <= MAX_PLAIN, "失败诊断日志大小不符")
-    if stage == 130:
+    if stage in (130, 115):
         return data
     # 来源头只进入密文，用于区分两个固定仓库；不接受外部路径输入。
     roots = {"ci": str(ROOT), "source": str(ROOT / ".codex-tmp/source")}
@@ -52,7 +53,12 @@ def read_test_log(source, private=None, stage=130):
     stage_spec(stage)
     require(source == ROOT / ".codex-tmp/source" and not source.is_symlink() and
             not (source / "build").is_symlink(), "失败诊断源目录不符")
-    path = source / "build/test.log" if stage == 130 else private / "research-tests.log"
+    if stage == 130:
+        path = source / "build/test.log"
+    elif stage == 115:
+        path = private / "build.log"
+    else:
+        path = private / "research-tests.log"
     descriptor = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor, "rb") as stream:
         before = os.fstat(stream.fileno())
@@ -120,7 +126,7 @@ def publish_failure(source, private, recipient, exit_code, stage=130):
     private_directory(private)
     data = read_test_log(source, private, stage)
     # 阶段9只复用阶段8已核验工具，不下载第二套，也不改变原失败。
-    tools = prepare_tools(private / "failure-age-tools") if stage == 130 else private / "age-tools"
+    tools = prepare_tools(private / "failure-age-tools") if stage in (130, 115) else private / "age-tools"
     delivery = ROOT / ".codex-tmp/failure-diagnostic"
     delivery.mkdir(mode=0o700)
     seal_log(data, delivery, tools, recipient, exit_code, stage)

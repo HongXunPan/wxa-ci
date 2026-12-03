@@ -60,7 +60,7 @@ def check_workflow():
     require(job["env"] == {"DEVELOPER_DIR": "/Applications/Xcode_16.4.app/Contents/Developer",
             "PYTHONDONTWRITEBYTECODE": "1", "WXA_SOURCE_SHA": "${{ inputs.source_sha }}"}, "工具链或输入传递不符")
     steps = job["steps"]
-    require(len(steps) == 10 and steps[0]["uses"] == CHECKOUT and
+    require(len(steps) == 11 and steps[0]["uses"] == CHECKOUT and
             steps[0]["with"] == {"persist-credentials": False}, "公开外壳检出不符")
     for step, script in zip(steps[1:4], ("check_static.py", "fetch_source.py", "run_build.py")):
         expected_if = "${{ inputs.delivery_kind != 'study-only' }}" if script == "run_build.py" else None
@@ -69,7 +69,7 @@ def check_workflow():
     require(steps[2]["env"] == {"WXA_SOURCE_READ_TOKEN": "${{ secrets.WXA_SOURCE_READ_TOKEN }}"} and
             steps[3].get("id") == "build" and steps[3]["env"] == {"WXA_DELIVERY_KIND": "${{ inputs.delivery_kind }}",
                 "WXA_FAILURE_DIAGNOSTIC": "${{ inputs.failure_diagnostic }}", "WXA_STUDY_REPORT": "${{ inputs.study_report }}"} and
-            all("env" not in steps[index] for index in (0, 1, 4, 5, 6, 7)) and
+            all("env" not in steps[index] for index in (0, 1, 4, 5, 6, 7, 10)) and
             path.read_text().count("secrets.") == 1, "凭证只能交给源码获取步骤")
     for index, kind in ((4, "offline"), (6, "research")):
         require(steps[index]["uses"] == UPLOAD and steps[index]["with"] == {

@@ -145,3 +145,16 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: 暂存阶段115加密失败证据
+        if: ${{ failure() && steps.build.outcome == 'failure' && inputs.delivery_kind == 'research' && inputs.failure_diagnostic && steps.build.outputs.diagnostic_ready == 'true' && steps.build.outputs.diagnostic_kind == 'native_build' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wxa-failure-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .codex-tmp/failure-diagnostic/build.log.age
+            .codex-tmp/failure-diagnostic/diagnostic-envelope.json
+          include-hidden-files: true
+          archive: true
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
