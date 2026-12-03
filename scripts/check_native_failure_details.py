@@ -183,6 +183,58 @@ def _stage102_cases():
     return 4 + len(invalid) + len(rejected)
 
 
+def _stage115_cases():
+    import json
+    compiler = b"/synthetic/source/Tests/sample.c:12:3: error: unknown type name 'sample'\n"
+    assertion = b"Assertion failed: (value == 1), function exercise, file Tests/sample.c, line 15.\n"
+    python = b'  File "/synthetic/source/Tests/sample.py", line 8, in main\nValueError: synthetic-private\n'
+    value = parse_native_details(compiler + assertion + python, 115)
+    require(value["stage"] == 115 and value["available"] and value["last_case"] is None and
+            [item["kind"] for item in value["errors"]] == ["compiler-error", "c-assertion"] and
+            value["errors"][0]["file"] == "Tests/sample.c" and value["errors"][0]["line"] == 12 and
+            "synthetic-private" not in json.dumps(value), "阶段115只能保留已有编译错误和C断言")
+    require(not parse_native_details(python + b"Process completed with exit code 1.\n", 115)["available"],
+            "通用退出码或Python位置不能冒充阶段115具体首因")
+    url = parse_native_details(b"Tests/sample.c:1: error: see https://synthetic.invalid/download?q=1\n", 115)
+    require("https://" not in json.dumps(url), "阶段115仍须省略URL")
+    invalid = [b"WXA_NATIVE_CASE_V1 214 1\n", _child_trace(CHILD_ERROR + "0 -6 empty -"),
+               b"Tests/sample.c:1: error: token=synthetic-private\n", b"\xff", compiler * 17,
+               b"x" * (MAX_LOG + 1)]
+    for raw in invalid:
+        try:
+            parse_native_details(raw, 115)
+        except (ValueError, UnicodeError):
+            continue
+        raise ValueError("阶段115不能扩大用例、子进程、敏感内容或容量出口")
+    for kind in ("offline", "research"):
+        for enabled in (False, True):
+            with patch("native_failure_details._read_fixed_log", return_value=compiler) as read, \
+                    patch("native_failure_details.print") as output:
+                emit_native_failure_details(SimpleNamespace(stage=115, exit_code=1), kind, enabled, "synthetic")
+                read.assert_called_once_with("synthetic")
+                output.assert_called_once()
+                line = output.call_args.args[0]
+                require(line.startswith(PREFIX) and len((line + "\n").encode("ascii")) <= MAX_OUTPUT and
+                        json.loads(line[len(PREFIX):])["stage"] == 115,
+                        "阶段115两档失败只复用一次有界出口，不依赖研究诊断开关")
+    rejected = [(115, 0, "offline", False), (115, True, "offline", False),
+                (True, 1, "offline", False), ("115", 1, "offline", False),
+                (115, 1, "study-only", True), (115, 1, "unknown", True),
+                (115, 1, "offline", 1), (115, 1, "research", None), (116, 1, "offline", False)]
+    for stage, code, kind, enabled in rejected:
+        with patch("native_failure_details._read_fixed_log") as read, patch("native_failure_details.print") as output:
+            emit_native_failure_details(SimpleNamespace(stage=stage, exit_code=code), kind, enabled, "synthetic")
+            require(not read.called and not output.called, "阶段115不能扩大档位、成功路径或参数类型")
+    for sample, reason in ((b"ordinary-private-noise\n", "no_match"), (None, "unavailable")):
+        with patch("native_failure_details._read_fixed_log", return_value=sample), \
+                patch("native_failure_details.print") as output:
+            emit_native_failure_details(SimpleNamespace(stage=115, exit_code=1), "offline", False, "synthetic")
+            value = json.loads(output.call_args.args[0][len(PREFIX):])
+            require(not value["available"] and value["errors"] == [] and value["reason"] == reason,
+                    "阶段115缺少信息必须明确不可用，不能回退日志或伪造首因")
+    return 3 + len(invalid) + 4 + len(rejected) + 2
+
+
 def check_native_failure_details(root):
     sample = b'  File "/synthetic/source/Tests/sample.py", line 8, in main\nValueError: synthetic-private\n'
     with patch("native_failure_details._read_fixed_log", return_value=sample), \
@@ -194,4 +246,4 @@ def check_native_failure_details(root):
             emit_native_failure_details(SimpleNamespace(stage=stage, exit_code=code), "study-only", enabled, "synthetic")
             require(not read.called and not output.called, "纯研究不能借用原生阶段或绕过失败开关")
     return (_parsing_cases() + _emission_cases() + _wiring(root) + _child_acceptance_cases() +
-            _child_rejection_cases() + _stage102_cases() + 4)
+            _child_rejection_cases() + _stage102_cases() + _stage115_cases() + 4)

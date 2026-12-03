@@ -1,4 +1,4 @@
-"""仅为显式研究阶段102／214失败输出有界必要错误，不转储原始日志。"""
+"""阶段115及显式研究阶段102／214失败输出有界必要错误，不转储原始日志。"""
 import json
 import os
 import re
@@ -86,7 +86,7 @@ def _encode(value):
 
 def parse_native_details(raw, stage=214):
     """只提取限定格式；最近用例编号不等于已证实的失败用例。"""
-    if type(stage) is not int or stage not in (102, 214):
+    if type(stage) is not int or stage not in (102, 115, 214):
         raise ValueError("必要错误阶段未获准")
     if type(raw) is not bytes or len(raw) > MAX_LOG:
         raise ValueError("必要错误输入超限或类型未知")
@@ -105,6 +105,9 @@ def parse_native_details(raw, stage=214):
             result["last_case"] = int(match[1])
             continue
         record = _record(line, bool(stage == 214 and last_python_file and last_python_file.startswith("Tests/")))
+        if record is not None and stage == 115 and record["kind"] not in ("compiler-error", "c-assertion"):
+            # 此阶段只投影已有编译错误或C断言，不借用Python位置、异常或子进程详情。
+            continue
         if record is not None and stage == 102:
             # 此阶段只投影项目Python位置和既有固定异常类别，不显示编译或子进程详情。
             if record["kind"] not in ("python-location", "python-exception"):
@@ -141,8 +144,10 @@ def _read_fixed_log(path):
 
 def emit_native_failure_details(progress, kind, enabled, path):
     """详情不可用也不覆盖调用者正在抛出的原始失败，不重试或追加其他日志。"""
-    if (not (kind == "research" and progress.stage in (102, 214) or kind == "study-only" and progress.stage == 102) or
-            enabled is not True or type(progress.stage) is not int or
+    legacy = enabled is True and (kind == "research" and progress.stage in (102, 214) or
+                                  kind == "study-only" and progress.stage == 102)
+    stage115 = progress.stage == 115 and kind in ("offline", "research") and type(enabled) is bool
+    if (not (legacy or stage115) or type(progress.stage) is not int or
             type(progress.exit_code) is not int or progress.exit_code == 0):
         return
     try:
